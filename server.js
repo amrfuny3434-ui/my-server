@@ -1,56 +1,45 @@
 import express from "express";
 import cors from "cors";
-import fs from "fs";
+import { DatabaseSync } from "node:sqlite";
 
 const app = express();
 const PORT = 3000;
-const FILE = "tasks.json";
 
 app.use(cors());
 app.use(express.json());
 
-function loadTasks() {
-  try {
-    const raw = fs.readFileSync(FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch (err) {
-    return [];
-  }
-}
+const db = new DatabaseSync("tasks.db");
 
-function saveTasks(list) {
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
-}
-
-let tasks = loadTasks();
-let nextId = tasks.length > 0 ? Math.max(...tasks.map((t) => t.id)) + 1 : 1;
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL
+  )
+`);
 
 app.get("/", (req, res) => {
   res.send("السيرفر شغّال");
 });
 
 app.get("/api/tasks", (req, res) => {
+  const tasks = db.prepare("SELECT id, text FROM tasks ORDER BY id").all();
   res.json(tasks);
 });
 
 app.post("/api/tasks", (req, res) => {
-  const text = (req.body.text || "").trim();
+  const text = (req.body?.text || "").trim();
 
   if (text === "") {
     return res.status(400).json({ error: "المهمة فاضية" });
   }
 
-  const task = { id: nextId, text };
-  nextId = nextId + 1;
-  tasks.push(task);
-  saveTasks(tasks);
-  res.status(201).json(task);
+  const result = db.prepare("INSERT INTO tasks (text) VALUES (?)").run(text);
+  res.status(201).json({ id: Number(result.lastInsertRowid), text });
 });
 
 app.delete("/api/tasks/:id", (req, res) => {
   const id = Number(req.params.id);
-  tasks = tasks.filter((task) => task.id !== id);
-  saveTasks(tasks);
+  db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
   res.json({ ok: true });
 });
 
